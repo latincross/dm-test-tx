@@ -1,7 +1,7 @@
-diff --git a/_patchgen/tracker.go b/patches/source/dm/pkg/schema/tracker.go
+diff --git a/dm/pkg/schema/tracker.go b/dm/pkg/schema/tracker.go
 index 969ece4..5029072 100644
---- a/_patchgen/tracker.go
-+++ b/patches/source/dm/pkg/schema/tracker.go
+--- a/dm/pkg/schema/tracker.go
++++ b/dm/pkg/schema/tracker.go
 @@ -1043,16 +1043,23 @@ func getColumnsByNames(ti *model.TableInfo, names []pmodel.CIStr) ([]*model.Colu
  	return columns, nil
  }
