@@ -1,0 +1,81 @@
+name: build-dm-worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+concurrency:
+  group: build-dm-worker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build dm-worker (v8.5.7 + schema-tracker fix)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@v4
+
+      - name: Checkout pingcap/tiflow @ v8.5.7
+        uses: actions/checkout@v4
+        with:
+          repository: pingcap/tiflow
+          ref: v8.5.7
+          path: tiflow
+
+      - name: Apply schema-tracker sql_mode patch
+        run: |
+          cd tiflow
+          git apply --check ../patches/tracker.go.patch
+          git apply ../patches/tracker.go.patch
+          echo "---- patched diff ----"
+          git diff --stat
+          echo "---- sanity: fixedSQLMode usages ----"
+          grep -n "fixedSQLMode" dm/pkg/schema/tracker.go
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: tiflow/go.mod
+          cache-dependency-path: tiflow/go.sum
+
+      - name: Build dm-worker (official ldflags, patched source)
+        run: |
+          set -euo pipefail
+          cd tiflow
+          RELEASE_VERSION="v8.5.7-dm-worker-schema-tracker-fix"
+          GITHASH="$(git rev-parse HEAD)"
+          GITBRANCH="v8.5.7"
+          BUILDTS="$(date -u '+%Y-%m-%d %H:%M:%S')"
+          LDFLAGS="\
+            -X \"github.com/pingcap/tiflow/pkg/version.ReleaseVersion=${RELEASE_VERSION}\" \
+            -X \"github.com/pingcap/tiflow/pkg/version.BuildTS=${BUILDTS}\" \
+            -X \"github.com/pingcap/tiflow/pkg/version.GitHash=${GITHASH}\" \
+            -X \"github.com/pingcap/tiflow/pkg/version.GitBranch=${GITBRANCH}\" \
+            -X \"github.com/pingcap/tidb/pkg/parser/mysql.TiDBReleaseVersion=${RELEASE_VERSION}\""
+          CGO_ENABLED=0 GO111MODULE=on go build -trimpath -ldflags "$LDFLAGS" -o bin/dm-worker ./cmd/dm-worker
+          echo "---- version ----"
+          ./bin/dm-worker -V
+          echo "---- verify fix is compiled in (no NO_AUTO_CREATE_USER in fixed SQL mode string) ----"
+          strings bin/dm-worker | grep -F "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION" && echo "FIX PRESENT"
+
+      - name: Package artifact
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp tiflow/bin/dm-worker dist/dm-worker
+          cp patches/tracker.go.patch dist/tracker.go.patch
+          cp patches/source/dm/pkg/schema/tracker.go dist/tracker.go.patched
+          tar -czf dist/dm-worker-v8.5.7-schema-tracker-fix-linux-amd64.tar.gz \
+            -C dist dm-worker tracker.go.patch tracker.go.patched
+          (cd dist && sha256sum dm-worker-v8.5.7-schema-tracker-fix-linux-amd64.tar.gz > SHA256SUMS)
+          ls -lh dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dm-worker-v8.5.7-schema-tracker-fix
+          path: dist/
+          retention-days: 30

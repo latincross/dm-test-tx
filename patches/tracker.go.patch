@@ -1,0 +1,32 @@
+diff --git a/_patchgen/tracker.go b/patches/source/dm/pkg/schema/tracker.go
+index 969ece4..5029072 100644
+--- a/_patchgen/tracker.go
++++ b/patches/source/dm/pkg/schema/tracker.go
+@@ -1043,16 +1043,23 @@ func getColumnsByNames(ti *model.TableInfo, names []pmodel.CIStr) ([]*model.Colu
+ 	return columns, nil
+ }
+ 
++// fixedSQLMode is mysql.DefaultSQLMode with NO_AUTO_CREATE_USER removed.
++// NO_AUTO_CREATE_USER was removed in MySQL 8.0, so sending it to a MySQL 8.0
++// downstream fails with Error 1231 (42000): Variable 'sql_mode' can't be set
++// to 'NO_AUTO_CREATE_USER'. All other SQL mode items are kept identical to
++// mysql.DefaultSQLMode (see tidb parser pkg/parser/mysql/const.go).
++const fixedSQLMode = "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION"
++
+ // initDownStreamTrackerParser init downstream tracker parser by default sql_mode.
+ func (dt *downstreamTracker) initDownStreamSQLModeAndParser(tctx *tcontext.Context) error {
+-	setSQLMode := fmt.Sprintf("SET SESSION SQL_MODE = '%s'", mysql.DefaultSQLMode)
++	setSQLMode := fmt.Sprintf("SET SESSION SQL_MODE = '%s'", fixedSQLMode)
+ 	_, err := dt.downstreamConn.ExecuteSQL(tctx, nil, []string{setSQLMode})
+ 	if err != nil {
+-		return dmterror.ErrSchemaTrackerCannotSetDownstreamSQLMode.Delegate(err, mysql.DefaultSQLMode)
++		return dmterror.ErrSchemaTrackerCannotSetDownstreamSQLMode.Delegate(err, fixedSQLMode)
+ 	}
+-	stmtParser, err := conn.GetParserFromSQLModeStr(mysql.DefaultSQLMode)
++	stmtParser, err := conn.GetParserFromSQLModeStr(fixedSQLMode)
+ 	if err != nil {
+-		return dmterror.ErrSchemaTrackerCannotInitDownstreamParser.Delegate(err, mysql.DefaultSQLMode)
++		return dmterror.ErrSchemaTrackerCannotInitDownstreamParser.Delegate(err, fixedSQLMode)
+ 	}
+ 	dt.stmtParser = stmtParser
+ 	return nil
